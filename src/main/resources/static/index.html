@@ -1,0 +1,495 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Live Tracker</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: Inter, system-ui, -apple-system, sans-serif;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      height: 100dvh;
+      overflow: hidden;
+    }
+
+    #map {
+      width: 100%;
+      height: 100%;
+    }
+
+    #bar {
+      position: absolute;
+      z-index: 1000;
+      top: 16px;
+      left: 16px;
+      width: min(400px, calc(100vw - 32px));
+      max-height: calc(100dvh - 32px);
+      overflow-y: auto;
+      background: rgba(255, 255, 255, 0.96);
+      backdrop-filter: blur(8px);
+      padding: 16px;
+      border-radius: 14px;
+      box-shadow: 0 10px 30px rgba(15, 23, 42, 0.18);
+      border: 1px solid rgba(15, 23, 42, 0.08);
+      font-size: 14px;
+      line-height: 1.5;
+      color: #0f172a;
+    }
+
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+
+    .title {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 700;
+      color: #0f172a;
+      word-break: break-word;
+    }
+
+    .subtitle {
+      margin: 0 0 12px;
+      color: #475569;
+      font-size: 13px;
+    }
+
+    .badge {
+      flex-shrink: 0;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+
+    .badge-active {
+      background: #dcfce7;
+      color: #166534;
+    }
+
+    .badge-ended {
+      background: #e2e8f0;
+      color: #475569;
+    }
+
+    .controls {
+      display: flex;
+      gap: 8px;
+    }
+
+    .share-group {
+      margin-top: 10px;
+    }
+
+    .share-label {
+      display: block;
+      margin-bottom: 4px;
+      font-size: 12px;
+      font-weight: 600;
+      color: #475569;
+    }
+
+    .share-row {
+      display: flex;
+      gap: 8px;
+      align-items: stretch;
+    }
+
+    input, button {
+      min-width: 0;
+      padding: 9px 11px;
+      border-radius: 8px;
+      font: inherit;
+    }
+
+    input {
+      flex: 1;
+      border: 1px solid #cbd5e1;
+      background: #fff;
+      color: #0f172a;
+    }
+
+    input:focus {
+      outline: 2px solid #93c5fd;
+      border-color: #2563eb;
+    }
+
+    button {
+      flex-shrink: 0;
+      border: 0;
+      background: #2563eb;
+      color: #fff;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    button:hover:not(:disabled) {
+      background: #1d4ed8;
+    }
+
+    button:disabled {
+      opacity: 0.65;
+      cursor: not-allowed;
+    }
+
+    .secondary {
+      background: #f1f5f9;
+      color: #0f172a;
+      border: 1px solid #cbd5e1;
+    }
+
+    .secondary:hover:not(:disabled) {
+      background: #e2e8f0;
+    }
+
+    .actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-top: 12px;
+      flex-wrap: wrap;
+    }
+
+    .end {
+      background: #dc2626;
+    }
+
+    .end:hover:not(:disabled) {
+      background: #b91c1c;
+    }
+
+    .meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 12px;
+      color: #475569;
+      font-size: 13px;
+    }
+
+    .link {
+      color: #2563eb;
+      font-weight: 600;
+      text-decoration: none;
+      font-size: 13px;
+    }
+
+    .link:hover {
+      text-decoration: underline;
+    }
+
+    .error {
+      margin: 10px 0 0;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: #fef2f2;
+      color: #b91c1c;
+      font-size: 13px;
+    }
+
+    @media (max-width: 520px) {
+      #bar {
+        top: 12px;
+        left: 12px;
+        right: 12px;
+        width: auto;
+        max-height: 46dvh;
+        padding: 14px;
+      }
+
+      .controls {
+        flex-direction: column;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="bar"></div>
+  <div id="map"></div>
+
+  <script>
+    const params = new URLSearchParams(location.search);
+    const tripId = params.get('trip');
+    const token = params.get('token');
+    const bar = document.getElementById('bar');
+
+    const map = L.map('map', { zoomControl: false }).setView([20.59, 78.96], 5);
+    L.control.zoom({ position: 'bottomright' }).addTo(map);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; OpenStreetMap contributors',
+      maxZoom: 19
+    }).addTo(map);
+
+    const trail = L.polyline([], { weight: 4, color: '#2563eb' }).addTo(map);
+    let marker;
+    let ws;
+    let watchId = null;
+    let tripEnded = false;
+    let pendingPoint = null;
+    let pointCount = 0;
+
+    function el(tag, props, ...kids) {
+      const node = document.createElement(tag);
+      Object.assign(node, props || {});
+      kids.forEach(kid => {
+        if (kid !== null && kid !== undefined) {
+          node.append(kid);
+        }
+      });
+      return node;
+    }
+
+    function formatSpeed(speed) {
+      if (typeof speed !== 'number' || Number.isNaN(speed)) return '';
+      return ` · ${(speed * 3.6).toFixed(1)} km/h`;
+    }
+
+    function showPoint(lat, lng, speed, statusEl) {
+      const point = [lat, lng];
+      trail.addLatLng(point);
+      pointCount += 1;
+      if (!marker) {
+        marker = L.marker(point).addTo(map);
+        map.setView(point, 16);
+      } else {
+        marker.setLatLng(point);
+        map.panTo(point);
+      }
+      if (statusEl) {
+        statusEl.textContent = `${pointCount} pts · ${lat.toFixed(5)}, ${lng.toFixed(5)}${formatSpeed(speed)}`;
+      }
+    }
+
+    function home() {
+      const nameInput = el('input', {
+        placeholder: 'Trip name (e.g. Morning commute)',
+        maxLength: 100,
+        ariaLabel: 'Trip name'
+      });
+      const startBtn = el('button', { type: 'submit', textContent: 'Start trip' });
+      const errorBox = el('p', { className: 'error', hidden: true });
+
+      const form = el('form', {
+        className: 'controls',
+        onsubmit: async event => {
+          event.preventDefault();
+          errorBox.hidden = true;
+          startBtn.disabled = true;
+          try {
+            const response = await fetch('/v1/trips/', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ name: nameInput.value })
+            });
+            if (!response.ok) {
+              throw new Error('Could not start the trip. Please try again.');
+            }
+            const trip = await response.json();
+            location.search = `?trip=${trip.id}&token=${trip.senderToken}`;
+          } catch (err) {
+            errorBox.textContent = err.message || 'Could not start the trip.';
+            errorBox.hidden = false;
+            startBtn.disabled = false;
+          }
+        }
+      }, nameInput, startBtn);
+
+      bar.append(
+        el('div', { className: 'header' }, el('h1', { className: 'title', textContent: 'Live Tracker' })),
+        el('p', { className: 'subtitle', textContent: 'Create a trip to share your live GPS location and get a viewer link.' }),
+        form,
+        errorBox
+      );
+    }
+
+    function sendPoint(point) {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify(point));
+        pendingPoint = null;
+      } else {
+        pendingPoint = point;
+      }
+    }
+
+    function connect(connEl, coordsEl) {
+      if (tripEnded) return;
+      const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
+      const socketUrl = `${proto}${location.host}/ws?trip=${tripId}` + (token ? `&token=${token}` : '');
+      ws = new WebSocket(socketUrl);
+
+      ws.onopen = () => {
+        connEl.textContent = token ? 'Sharing live GPS' : 'Live connection active';
+        if (pendingPoint) {
+          sendPoint(pendingPoint);
+        }
+      };
+
+      ws.onmessage = event => {
+        const point = JSON.parse(event.data);
+        showPoint(point.lat, point.lng, point.speed, coordsEl);
+      };
+
+      ws.onclose = event => {
+        if (tripEnded || event.code === 1008) {
+          connEl.textContent = 'Trip ended';
+          return;
+        }
+        connEl.textContent = 'Reconnecting...';
+        setTimeout(() => connect(connEl, coordsEl), 2000);
+      };
+    }
+
+    async function tripView() {
+      const response = await fetch(`/v1/trips/${tripId}`);
+      if (!response.ok) {
+        bar.append(
+          el('div', { className: 'header' }, el('h1', { className: 'title', textContent: 'Trip not found' })),
+          el('p', { className: 'subtitle', textContent: 'This trip link does not exist or may have been removed.' }),
+          el('a', { className: 'link', href: '/', textContent: 'Start a new trip' })
+        );
+        return;
+      }
+
+      const trip = await response.json();
+      tripEnded = trip.status !== 'ACTIVE';
+
+      const statusBadge = el('span', {
+        className: `badge ${tripEnded ? 'badge-ended' : 'badge-active'}`,
+        textContent: trip.status
+      });
+      const connEl = el('span', {
+        textContent: tripEnded ? 'Trip ended' : 'Connecting...'
+      });
+      const coordsEl = el('span', { textContent: 'No points yet' });
+      const errorBox = el('p', { className: 'error', hidden: true });
+
+      const shareUrl = `${location.origin}/?trip=${tripId}`;
+      const shareInput = el('input', {
+        readOnly: true,
+        value: shareUrl,
+        ariaLabel: 'Viewer link',
+        onclick: () => shareInput.select()
+      });
+      const copyBtn = el('button', {
+        type: 'button',
+        className: 'secondary',
+        textContent: 'Copy',
+        onclick: async () => {
+          try {
+            await navigator.clipboard.writeText(shareUrl);
+          } catch {
+            shareInput.select();
+            document.execCommand('copy');
+          }
+          copyBtn.textContent = 'Copied';
+          setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1500);
+        }
+      });
+
+      const actions = el('div', { className: 'actions' });
+      if (token && !tripEnded) {
+        const endBtn = el('button', {
+          type: 'button',
+          className: 'end',
+          textContent: 'End trip',
+          onclick: async () => {
+            endBtn.disabled = true;
+            errorBox.hidden = true;
+            try {
+              const endRes = await fetch(`/v1/trips/${tripId}/end?token=${encodeURIComponent(token)}`, { method: 'POST' });
+              if (!endRes.ok) {
+                throw new Error('Could not end the trip.');
+              }
+              tripEnded = true;
+              if (watchId !== null) {
+                navigator.geolocation.clearWatch(watchId);
+              }
+              if (ws) {
+                ws.close();
+              }
+              location.reload();
+            } catch (err) {
+              errorBox.textContent = err.message || 'Could not end the trip.';
+              errorBox.hidden = false;
+              endBtn.disabled = false;
+            }
+          }
+        });
+        actions.append(endBtn);
+      }
+      actions.append(el('a', { className: 'link', href: '/', textContent: 'New trip' }));
+
+      bar.append(
+        el('div', { className: 'header' }, el('h1', { className: 'title', textContent: trip.name }), statusBadge),
+        el('div', { className: 'meta' }, connEl, coordsEl),
+        el('div', { className: 'share-group' },
+          el('label', { className: 'share-label', textContent: 'Viewer link' }),
+          el('div', { className: 'share-row' }, shareInput, copyBtn)
+        ),
+        actions,
+        errorBox
+      );
+
+      const pointsResponse = await fetch(`/v1/trips/${tripId}/points`);
+      if (pointsResponse.ok) {
+        const points = await pointsResponse.json();
+        if (points.length) {
+          pointCount = points.length;
+          trail.setLatLngs(points.map(point => [point.lat, point.lng]));
+          const last = points[points.length - 1];
+          marker = L.marker([last.lat, last.lng]).addTo(map);
+          map.fitBounds(trail.getBounds().pad(0.2), { maxZoom: 17 });
+          coordsEl.textContent = `${pointCount} pts · ${last.lat.toFixed(5)}, ${last.lng.toFixed(5)}${formatSpeed(last.speed)}`;
+        }
+      }
+
+      if (tripEnded) return;
+
+      connect(connEl, coordsEl);
+
+      if (token) {
+        if (!('geolocation' in navigator)) {
+          errorBox.textContent = 'Geolocation is not supported by this browser.';
+          errorBox.hidden = false;
+          return;
+        }
+        watchId = navigator.geolocation.watchPosition(
+          position => {
+            errorBox.hidden = true;
+            sendPoint({
+              lat: position.coords.latitude,
+              lng: position.coords.longitude,
+              speed: position.coords.speed
+            });
+          },
+          error => {
+            errorBox.textContent = `GPS error: ${error.message}`;
+            errorBox.hidden = false;
+          },
+          { enableHighAccuracy: true }
+        );
+      }
+    }
+
+    tripId ? tripView() : home();
+  </script>
+</body>
+</html>

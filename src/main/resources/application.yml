@@ -1,0 +1,13 @@
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/tracker
+    username: tracker
+    password: tracker
+  docker:
+    compose:
+      enabled: false
+  jpa:
+    open-in-view: false
+    generate-ddl: true
+    hibernate:
+      ddl-auto: update   # fine for a demo; use Flyway/Liquibase in production
